@@ -1,0 +1,865 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARC | Iron Hero</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #050b17;
+    color: white;
+    font-family: Arial, sans-serif;
+    overflow: hidden;
+}
+
+canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+}
+
+#hud {
+    position: fixed;
+    top: 20px;
+    left: 25px;
+    right: 25px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.logo {
+    font-size: 28px;
+    font-weight: 900;
+    letter-spacing: 7px;
+    color: #48dfff;
+    text-shadow: 0 0 18px #008cff;
+}
+
+.stats {
+    text-align: right;
+    line-height: 1.9;
+    font-size: 13px;
+    letter-spacing: 2px;
+    color: #c5e9ff;
+}
+
+#pauseBtn {
+    position: fixed;
+    right: 25px;
+    top: 115px;
+    z-index: 3;
+    display: none;
+}
+
+button {
+    padding: 14px 30px;
+    border: 1px solid #50dfff;
+    border-radius: 5px;
+    background: #12bce9;
+    color: #00121e;
+    font-weight: bold;
+    font-size: 15px;
+    letter-spacing: 2px;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+button:hover {
+    background: #a1efff;
+    box-shadow: 0 0 25px #00bfff;
+    transform: scale(1.04);
+}
+
+#overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    background: rgba(1, 7, 18, 0.78);
+}
+
+.panel {
+    width: 100%;
+    max-width: 440px;
+    padding: 40px 25px;
+    text-align: center;
+    background: rgba(7, 19, 38, 0.96);
+    border: 1px solid #167eaa;
+    border-radius: 14px;
+    box-shadow: 0 0 45px rgba(0, 170, 255, 0.15);
+}
+
+.panel h1 {
+    font-size: 65px;
+    letter-spacing: 12px;
+    color: #42dfff;
+    text-shadow: 0 0 25px #008cff;
+}
+
+.subtitle {
+    color: #e3b74e;
+    font-size: 12px;
+    letter-spacing: 5px;
+    margin-top: 5px;
+}
+
+.panel p {
+    margin: 25px 0;
+    color: #a9c7dc;
+    line-height: 1.8;
+}
+
+.controls {
+    font-size: 12px;
+    color: #6b9bb5;
+    line-height: 2;
+    margin-top: 25px;
+}
+
+.hidden {
+    display: none !important;
+}
+
+@media (max-width: 500px) {
+    .logo {
+        font-size: 21px;
+    }
+
+    .stats {
+        font-size: 11px;
+    }
+
+    .panel h1 {
+        font-size: 50px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+    <div class="logo">ARC.</div>
+
+    <div class="stats">
+        <div>SCORE: <span id="score">0</span></div>
+        <div>ENERGY: <span id="energy">100</span>%</div>
+        <div>BEST: <span id="best">0</span></div>
+    </div>
+</div>
+
+<button id="pauseBtn">PAUSE</button>
+
+<div id="overlay">
+    <div class="panel">
+        <h1>ARC</h1>
+        <div class="subtitle">IRON HERO PROJECT</div>
+
+        <p id="description">
+            Your mission starts now.<br>
+            Activate the Arc Reactor.<br>
+            Fly through the city and collect energy.
+        </p>
+
+        <button id="startBtn">START MISSION</button>
+
+        <div class="controls">
+            WASD / ARROW KEYS — FLY<br>
+            COLLECT BLUE ENERGY<br>
+            AVOID RED OBSTACLES<br>
+            ESC — PAUSE
+        </div>
+    </div>
+</div>
+
+<script>
+"use strict";
+
+// Game elements
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const overlay = document.getElementById("overlay");
+const startBtn = document.getElementById("startBtn");
+const pauseBtn = document.getElementById("pauseBtn");
+const description = document.getElementById("description");
+
+const scoreElement = document.getElementById("score");
+const energyElement = document.getElementById("energy");
+const bestElement = document.getElementById("best");
+
+// Game settings
+let width = window.innerWidth;
+let height = window.innerHeight;
+
+let gameState = "menu";
+let score = 0;
+let energy = 100;
+let best = 0;
+
+let lastTime = 0;
+let animationId = 0;
+let spawnTimer = 0;
+let crystalTimer = 0;
+let elapsedTime = 0;
+
+// Game objects
+const player = {
+    x: 120,
+    y: 300,
+    speed: 350
+};
+
+const obstacles = [];
+const crystals = [];
+const particles = [];
+const stars = [];
+const keys = {};
+
+// Best score
+try {
+    best = Number(localStorage.getItem("arcBest")) || 0;
+} catch {
+    best = 0;
+}
+
+bestElement.textContent = best;
+
+// Resize canvas correctly for high-DPI displays
+function resizeCanvas() {
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+
+    width = window.innerWidth;
+    height = window.innerHeight;
+
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    player.x = Math.max(35, Math.min(player.x, width * 0.55));
+    player.y = Math.max(55, Math.min(player.y, height - 55));
+
+    createStars();
+    draw();
+}
+
+function createStars() {
+    stars.length = 0;
+
+    for (let i = 0; i < 100; i++) {
+        stars.push({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            size: 1 + Math.random() * 2,
+            speed: 15 + Math.random() * 40
+        });
+    }
+}
+
+// Draw the background
+function drawBackground(dt) {
+    const gradient = ctx.createLinearGradient(0, 0, 0, height);
+
+    gradient.addColorStop(0, "#030817");
+    gradient.addColorStop(0.6, "#101e37");
+    gradient.addColorStop(1, "#192e45");
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+
+    // Stars
+    ctx.fillStyle = "#c5edff";
+
+    for (const star of stars) {
+        star.x -= star.speed * dt;
+
+        if (star.x < 0) {
+            star.x = width;
+            star.y = Math.random() * height;
+        }
+
+        ctx.globalAlpha = 0.4 + Math.random() * 0.4;
+        ctx.fillRect(star.x, star.y, star.size, star.size);
+    }
+
+    ctx.globalAlpha = 1;
+
+    // City buildings
+    const buildingWidth = 65;
+    const offset = (elapsedTime * 65) % buildingWidth;
+
+    for (
+        let x = -buildingWidth - offset;
+        x < width + buildingWidth;
+        x += buildingWidth
+    ) {
+        const index = Math.floor((x + offset) / buildingWidth);
+        const buildingHeight = 120 + Math.abs(index * 73 % 180);
+        const top = height - buildingHeight;
+
+        ctx.fillStyle = "#101d31";
+        ctx.fillRect(x, top, buildingWidth - 4, buildingHeight);
+
+        // Building windows
+        for (let wy = top + 15; wy < height - 10; wy += 25) {
+            for (let wx = x + 10; wx < x + buildingWidth - 10; wx += 20) {
+                ctx.fillStyle = (index + Math.floor(wy / 25)) % 7 === 0
+                    ? "#b58c48"
+                    : "#28445f";
+
+                ctx.fillRect(wx, wy, 7, 9);
+            }
+        }
+    }
+
+    // Ground
+    ctx.fillStyle = "#152d43";
+    ctx.fillRect(0, height - 5, width, 5);
+}
+
+// Draw Iron Man-inspired armor
+function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+
+    // Jet flame
+    const flame = ctx.createLinearGradient(-15, 0, -55, 0);
+
+    flame.addColorStop(0, "#ffffff");
+    flame.addColorStop(0.4, "#14d8ff");
+    flame.addColorStop(1, "rgba(0,100,255,0)");
+
+    ctx.fillStyle = flame;
+    ctx.beginPath();
+    ctx.moveTo(-16, -8);
+    ctx.lineTo(-48 - Math.random() * 10, 0);
+    ctx.lineTo(-16, 8);
+    ctx.fill();
+
+    // Legs
+    ctx.fillStyle = "#92242e";
+    ctx.fillRect(-12, 14, 10, 20);
+    ctx.fillRect(3, 14, 10, 20);
+
+    // Main body
+    ctx.fillStyle = "#b82f38";
+    ctx.fillRect(-17, -8, 34, 29);
+
+    // Armor shoulders
+    ctx.fillStyle = "#e3b747";
+    ctx.fillRect(-21, -6, 8, 15);
+    ctx.fillRect(13, -6, 8, 15);
+
+    // Chest plate
+    ctx.fillStyle = "#e6bd61";
+    ctx.beginPath();
+    ctx.moveTo(-10, -5);
+    ctx.lineTo(10, -5);
+    ctx.lineTo(12, 14);
+    ctx.lineTo(-12, 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Arc reactor
+    ctx.shadowBlur = 22;
+    ctx.shadowColor = "#00dfff";
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(0, 5, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#23dfff";
+    ctx.beginPath();
+    ctx.arc(0, 5, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+
+    // Helmet
+    ctx.fillStyle = "#d6aa45";
+    ctx.fillRect(-12, -31, 24, 25);
+
+    ctx.fillStyle = "#b82f38";
+    ctx.beginPath();
+    ctx.moveTo(-14, -21);
+    ctx.lineTo(-11, -35);
+    ctx.lineTo(11, -35);
+    ctx.lineTo(14, -21);
+    ctx.closePath();
+    ctx.fill();
+
+    // Eyes
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = "#00dfff";
+    ctx.fillStyle = "#b9ffff";
+
+    ctx.fillRect(-9, -23, 7, 3);
+    ctx.fillRect(2, -23, 7, 3);
+
+    ctx.restore();
+}
+
+// Create obstacles
+function spawnObstacle() {
+    const obstacleHeight = 55 + Math.random() * 65;
+
+    obstacles.push({
+        x: width + 30,
+        y: 55 + Math.random() * Math.max(10, height - obstacleHeight - 110),
+        width: 35 + Math.random() * 25,
+        height: obstacleHeight
+    });
+}
+
+// Create energy crystals
+function spawnCrystal() {
+    crystals.push({
+        x: width + 30,
+        y: 65 + Math.random() * Math.max(10, height - 130),
+        radius: 12,
+        rotation: 0
+    });
+}
+
+// Draw obstacles
+function drawObstacles() {
+    for (const obstacle of obstacles) {
+        ctx.save();
+
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = "#ff304e";
+
+        ctx.fillStyle = "#a32638";
+        ctx.fillRect(
+            obstacle.x,
+            obstacle.y,
+            obstacle.width,
+            obstacle.height
+        );
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#ff6476";
+        ctx.fillRect(
+            obstacle.x + 7,
+            obstacle.y + 10,
+            5,
+            obstacle.height - 20
+        );
+
+        ctx.restore();
+    }
+}
+
+// Draw energy crystals
+function drawCrystals() {
+    for (const crystal of crystals) {
+        ctx.save();
+
+        ctx.translate(crystal.x, crystal.y);
+        ctx.rotate(crystal.rotation);
+
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = "#00dfff";
+
+        ctx.fillStyle = "#53eaff";
+
+        ctx.beginPath();
+        ctx.moveTo(0, -crystal.radius);
+        ctx.lineTo(crystal.radius, 0);
+        ctx.lineTo(0, crystal.radius);
+        ctx.lineTo(-crystal.radius, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+    }
+}
+
+// Particle effects
+function createParticles(x, y, color) {
+    for (let i = 0; i < 12; i++) {
+        particles.push({
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 180,
+            vy: (Math.random() - 0.5) * 180,
+            life: 0.6,
+            color
+        });
+    }
+}
+
+function updateParticles(dt) {
+    for (const particle of particles) {
+        particle.x += particle.vx * dt;
+        particle.y += particle.vy * dt;
+        particle.life -= dt;
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+        if (particles[i].life <= 0) {
+            particles.splice(i, 1);
+        }
+    }
+}
+
+function drawParticles() {
+    for (const particle of particles) {
+        ctx.globalAlpha = Math.max(0, particle.life / 0.6);
+        ctx.fillStyle = particle.color;
+        ctx.fillRect(particle.x, particle.y, 4, 4);
+    }
+
+    ctx.globalAlpha = 1;
+}
+
+// Collision detection
+function isColliding(a, b) {
+    return (
+        a.x < b.x + b.width &&
+        a.x + a.width > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.height > b.y
+    );
+}
+
+function checkCollisions() {
+    const playerBox = {
+        x: player.x - 12,
+        y: player.y - 25,
+        width: 24,
+        height: 48
+    };
+
+    // Check obstacles
+    for (const obstacle of obstacles) {
+        if (isColliding(playerBox, obstacle)) {
+            createParticles(player.x, player.y, "#ff445d");
+            endGame();
+            return;
+        }
+    }
+
+    // Check energy crystals
+    for (let i = crystals.length - 1; i >= 0; i--) {
+        const crystal = crystals[i];
+
+        const dx = player.x - crystal.x;
+        const dy = player.y - crystal.y;
+
+        if (Math.hypot(dx, dy) < 31) {
+            createParticles(crystal.x, crystal.y, "#35eaff");
+
+            crystals.splice(i, 1);
+
+            score += 10;
+            energy = Math.min(100, energy + 12);
+        }
+    }
+}
+
+// Update the game
+function update(dt) {
+    const moveX =
+        (keys.ArrowRight || keys.d ? 1 : 0) -
+        (keys.ArrowLeft || keys.a ? 1 : 0);
+
+    const moveY =
+        (keys.ArrowDown || keys.s ? 1 : 0) -
+        (keys.ArrowUp || keys.w ? 1 : 0);
+
+    player.x += moveX * player.speed * dt;
+    player.y += moveY * player.speed * dt;
+
+    player.x = Math.max(40, Math.min(width * 0.55, player.x));
+    player.y = Math.max(55, Math.min(height - 55, player.y));
+
+    elapsedTime += dt;
+
+    const worldSpeed = 260 + Math.min(score * 0.4, 220);
+
+    // Spawn obstacles
+    spawnTimer -= dt;
+
+    if (spawnTimer <= 0) {
+        spawnObstacle();
+        spawnTimer = Math.max(0.65, 1.35 - score / 1500);
+    }
+
+    // Spawn crystals
+    crystalTimer -= dt;
+
+    if (crystalTimer <= 0) {
+        spawnCrystal();
+        crystalTimer = 1.6;
+    }
+
+    // Move obstacles
+    for (const obstacle of obstacles) {
+        obstacle.x -= worldSpeed * dt;
+    }
+
+    // Move crystals
+    for (const crystal of crystals) {
+        crystal.x -= worldSpeed * dt;
+        crystal.rotation += dt * 2;
+    }
+
+    // Remove objects outside the screen
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+        if (obstacles[i].x + obstacles[i].width < 0) {
+            obstacles.splice(i, 1);
+        }
+    }
+
+    for (let i = crystals.length - 1; i >= 0; i--) {
+        if (crystals[i].x + crystals[i].radius < 0) {
+            crystals.splice(i, 1);
+        }
+    }
+
+    // Energy decreases over time
+    energy -= dt * 1.5;
+
+    // Score increases over time
+    score += dt * 2;
+
+    // Update HUD
+    scoreElement.textContent = Math.floor(score);
+    energyElement.textContent = Math.floor(energy);
+
+    if (energy <= 0) {
+        energy = 0;
+        endGame();
+        return;
+    }
+
+    checkCollisions();
+}
+
+// Draw everything
+function draw(dt = 0) {
+    ctx.clearRect(0, 0, width, height);
+
+    drawBackground(dt);
+    drawCrystals();
+    drawObstacles();
+    drawPlayer();
+    drawParticles();
+}
+
+// Main game loop
+function gameLoop(timestamp) {
+    if (gameState !== "playing") {
+        return;
+    }
+
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.04);
+    lastTime = timestamp;
+
+    update(dt);
+    updateParticles(dt);
+    draw(dt);
+
+    if (gameState === "playing") {
+        animationId = requestAnimationFrame(gameLoop);
+    }
+}
+
+// Start a new mission
+function startGame() {
+    cancelAnimationFrame(animationId);
+
+    score = 0;
+    energy = 100;
+    elapsedTime = 0;
+
+    obstacles.length = 0;
+    crystals.length = 0;
+    particles.length = 0;
+
+    spawnTimer = 0.6;
+    crystalTimer = 1;
+
+    player.x = Math.min(120, width * 0.3);
+    player.y = height / 2;
+
+    for (const key in keys) {
+        delete keys[key];
+    }
+
+    gameState = "playing";
+
+    overlay.classList.add("hidden");
+    pauseBtn.style.display = "block";
+
+    startBtn.textContent = "START MISSION";
+
+    scoreElement.textContent = "0";
+    energyElement.textContent = "100";
+
+    lastTime = performance.now();
+    animationId = requestAnimationFrame(gameLoop);
+}
+
+// Save the best score
+function saveBestScore() {
+    if (score <= best) return;
+
+    best = Math.floor(score);
+    bestElement.textContent = best;
+
+    try {
+        localStorage.setItem("arcBest", String(best));
+    } catch {
+        // Saving is optional; the game still works without it.
+    }
+}
+
+// Game over
+function endGame() {
+    if (gameState !== "playing") return;
+
+    gameState = "gameover";
+
+    cancelAnimationFrame(animationId);
+
+    saveBestScore();
+
+    pauseBtn.style.display = "none";
+
+    description.innerHTML =
+        "MISSION ENDED<br><br>" +
+        "Your score: " + Math.floor(score) +
+        "<br>Best score: " + best;
+
+    startBtn.textContent = "PLAY AGAIN";
+
+    overlay.classList.remove("hidden");
+}
+
+// Pause and resume
+function togglePause() {
+    if (gameState === "playing") {
+        gameState = "paused";
+
+        cancelAnimationFrame(animationId);
+
+        description.textContent = "Mission paused. Your suit is on standby.";
+        startBtn.textContent = "RESUME MISSION";
+
+        overlay.classList.remove("hidden");
+        pauseBtn.textContent = "RESUME";
+
+    } else if (gameState === "paused") {
+        gameState = "playing";
+
+        overlay.classList.add("hidden");
+        pauseBtn.textContent = "PAUSE";
+
+        lastTime = performance.now();
+        animationId = requestAnimationFrame(gameLoop);
+    }
+}
+
+// Button controls
+startBtn.addEventListener("click", () => {
+    if (gameState === "paused") {
+        togglePause();
+    } else {
+        startGame();
+    }
+});
+
+pauseBtn.addEventListener("click", togglePause);
+
+// Keyboard controls
+window.addEventListener("keydown", event => {
+    const key = event.key.length === 1
+        ? event.key.toLowerCase()
+        : event.key;
+
+    if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "]
+            .includes(event.key)
+    ) {
+        event.preventDefault();
+    }
+
+    keys[key] = true;
+
+    if (event.key === "Escape") {
+        togglePause();
+    }
+});
+
+window.addEventListener("keyup", event => {
+    const key = event.key.length === 1
+        ? event.key.toLowerCase()
+        : event.key;
+
+    keys[key] = false;
+});
+
+// Mobile and mouse controls
+let pointerDown = false;
+
+canvas.addEventListener("pointerdown", event => {
+    pointerDown = true;
+    movePlayer(event);
+});
+
+canvas.addEventListener("pointermove", event => {
+    if (pointerDown) {
+        movePlayer(event);
+    }
+});
+
+window.addEventListener("pointerup", () => {
+    pointerDown = false;
+});
+
+function movePlayer(event) {
+    if (gameState !== "playing") return;
+
+    player.x = Math.max(40, Math.min(width * 0.55, event.clientX));
+    player.y = Math.max(55, Math.min(height - 55, event.clientY));
+}
+
+// Prevent stuck keys when browser loses focus
+window.addEventListener("blur", () => {
+    for (const key in keys) {
+        delete keys[key];
+    }
+});
+
+// Window resize
+window.addEventListener("resize", resizeCanvas);
+
+// Initialize
+resizeCanvas();
+
+</script>
+</body>
+</html>
